@@ -322,6 +322,100 @@ export function parseCandidateImport(text: string, format: "json" | "csv"): Cand
   });
 }
 
+export async function parseXlsxArrayBuffer(buffer: ArrayBuffer): Promise<Candidate[]> {
+  const entries = await readZipEntries(buffer, ["xl/worksheets/sheet1.xml", "xl/sharedStrings.xml"]);
+  const sheet = entries.get("xl/worksheets/sheet1.xml");
+  if (!sheet) throw new Error("The spreadsheet's first sheet could not be read.");
+  const sharedDocument = entries.has("xl/sharedStrings.xml")
+    ? new DOMParser().parseFromString(entries.get("xl/sharedStrings.xml") ?? "", "application/xml")
+    : null;
+  const sharedStrings = Array.from(sharedDocument?.getElementsByTagName("si") ?? []).map((item) =>
+    Array.from(item.getElementsByTagName("t"))
+      .map((segment) => segment.textContent ?? "")
+      .join(""),
+  );
+  const document = new DOMParser().parseFromString(sheet, "application/xml");
+  const rows = Array.from(document.getElementsByTagName("row"));
+  if (rows.length < 2) return [];
+  const headers = Array.from(rows[0]?.getElementsByTagName("c") ?? []).map((cell) => {
+    const value = cell.getElementsByTagName("v")[0]?.textContent ?? "";
+    return cell.getAttribute("t") === "s" ? sharedStrings[Number(value)] ?? "" : value;
+  });
+  return rows.slice(1).map((row, rowIndex) => {
+    const values = Array.from(row.getElementsByTagName("c"));
+    const record = Object.fromEntries(
+      headers.map((header, cellIndex) => {
+        const cell = values.find((entry) => excelColumn(entry.getAttribute("r") ?? "") === cellIndex);
+        const value = cell?.getElementsByTagName("v")[0]?.textContent ?? "";
+        const text = cell?.getAttribute("t") === "s" ? sharedStrings[Number(value)] ?? "" : value;
+        return [header, text];
+      }),
+    );
+    return normalizeCandidate(record, rowIndex);
+  });
+}
+
+export async function extractResumeText(file: File): Promise<string | null> {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  if (extension === "txt") return file.text();
+  if (extension === "docx") {
+    const entries = await readZipEntries(await file.arrayBuffer(), ["word/document.xml"]);
+    const documentXml = entries.get("word/document.xml");
+    if (!documentXml) throw new Error("The Word document could not be opened.");
+    const document = new DOMParser().parseFromString(documentXml, "application/xml");
+    return Array.from(document.getElementsByTagName("p"))
+      .map((paragraph) =>
+        Array.from(paragraph.getElementsByTagName("t"))
+          .map((text) => text.textContent ?? "")
+          .join(""),
+      )
+      .filter(Boolean)
+      .join("\n");
+  }
+  return null;
+}
+
+async function readZipEntries(buffer: ArrayBuffer, requested: string[]) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const decoder = new TextDecoder();
+  const result = new Map<string, string>();
+  let cursor = 0;
+  while (cursor + 30 < view.byteLength && view.getUint32(cursor, true) === 0x04034b50) {
+    const method = view.getUint16(cursor + 8, true);
+    const compressedSize = view.getUint32(cursor + 18, true);
+    const filenameLength = view.getUint16(cursor + 26, true);
+    const extraLength = view.getUint16(cursor + 28, true);
+    const filenameStart = cursor + 30;
+    const filename = decoder.decode(bytes.slice(filenameStart, filenameStart + filenameLength));
+    const dataStart = filenameStart + filenameLength + extraLength;
+    const dataEnd = dataStart + compressedSize;
+    if (requested.includes(filename)) {
+      const compressed = bytes.slice(dataStart, dataEnd);
+      let content: Uint8Array<ArrayBuffer>;
+      if (method === 0) {
+        content = compressed.slice().buffer;
+      } else if (method === 8) {
+        const stream = new Blob([compressed]).stream().pipeThrough(
+          new DecompressionStream("deflate-raw" as CompressionFormat),
+        );
+        content = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else {
+        throw new Error("This spreadsheet uses a compression format this browser cannot read.");
+      }
+      result.set(filename, decoder.decode(content));
+      if (result.size === requested.length) break;
+    }
+    cursor = dataEnd;
+  }
+  return result;
+}
+
+function excelColumn(reference: string) {
+  const letters = reference.match(/^[A-Z]+/i)?.[0]?.toUpperCase() ?? "A";
+  return [...letters].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+}
+
 function parseCsvLine(line: string) {
   const cells: string[] = [];
   let current = "";
