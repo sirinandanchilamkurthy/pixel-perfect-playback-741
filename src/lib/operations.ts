@@ -239,7 +239,9 @@ export function formatIst(value: Date | string, options?: Intl.DateTimeFormatOpt
 }
 
 function minutesFor(time: string) {
-  const [hours, minutes] = time.split(":").map(Number);
+  const parts = time.split(":").map(Number);
+  const hours = parts[0] ?? Number.NaN;
+  const minutes = parts[1] ?? Number.NaN;
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return -1;
   return hours * 60 + minutes;
 }
@@ -253,6 +255,7 @@ export function isWithinWorkingHours(
   const parts = getIstParts(date);
   const dayIndex = dateToWeekdayIndex(parts.year, parts.month, parts.day);
   const weekday = WEEKDAYS[dayIndex];
+  if (!weekday) return false;
   const now = parts.hour * 60 + parts.minute;
   return (
     activeDays.includes(weekday) &&
@@ -267,7 +270,10 @@ function dateToWeekdayIndex(year: number, month: number, day: number) {
 }
 
 function fromIstCalendar(year: number, month: number, day: number, time: string) {
-  const [hour, minute] = time.split(":").map(Number);
+  const parts = time.split(":").map(Number);
+  const hour = parts[0] ?? Number.NaN;
+  const minute = parts[1] ?? Number.NaN;
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return new Date(Number.NaN);
   const date = new Date(Date.UTC(year, month - 1, day, hour - 5, minute - 30));
   return date;
 }
@@ -281,6 +287,7 @@ export function nextWorkingWindow(
   for (let offset = 0; offset <= 7; offset += 1) {
     const day = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + offset));
     const weekday = WEEKDAYS[(day.getUTCDay() + 6) % 7];
+    if (!weekday) continue;
     if (!activeDays.includes(weekday)) continue;
     const slot = fromIstCalendar(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), start);
     if (slot.getTime() > from.getTime()) return slot;
@@ -394,7 +401,7 @@ async function readZipEntries(buffer: ArrayBuffer, requested: string[]) {
       const compressed = bytes.slice(dataStart, dataEnd);
       let content: Uint8Array<ArrayBuffer>;
       if (method === 0) {
-        content = compressed.slice().buffer;
+        content = new Uint8Array(compressed);
       } else if (method === 8) {
         const stream = new Blob([compressed]).stream().pipeThrough(
           new DecompressionStream("deflate-raw" as CompressionFormat),

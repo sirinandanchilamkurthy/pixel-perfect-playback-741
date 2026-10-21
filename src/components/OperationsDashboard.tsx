@@ -391,7 +391,7 @@ export default function OperationsDashboard() {
       state: queueOnly ? "scheduled" : "ongoing",
       since: now?.toISOString() ?? new Date().toISOString(),
       duration: 0,
-      scheduledFor: queuedFor?.toISOString(),
+      ...(queuedFor ? { scheduledFor: queuedFor.toISOString() } : {}),
       attempts: (call.attempts ?? 0) + (action === "retry" ? 1 : 0),
     };
     setState((current) => ({
@@ -431,7 +431,7 @@ export default function OperationsDashboard() {
       candidateId,
       state: queue ? "scheduled" : "ongoing",
       since: (now ?? new Date()).toISOString(),
-      scheduledFor: queue ? (mode === "schedule" && insideWindow ? instant.toISOString() : instant.toISOString()) : undefined,
+      ...(queue ? { scheduledFor: instant.toISOString() } : {}),
       duration: 0,
       priority: "Normal",
     };
