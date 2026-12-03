@@ -3,12 +3,22 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_END,
   DEFAULT_START,
+  formatIst,
   isValidIstSchedule,
   isWithinWorkingHours,
   nextWorkingWindow,
 } from "@/lib/operations";
 
 describe("IST interview working window", () => {
+  it("formats call-board dates when date and time styles are requested", () => {
+    const formatted = formatIst("2026-10-20T16:30:00+05:30", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+
+    expect(formatted).toContain("2026");
+  });
+
   it("accepts the 09:30 IST start and rejects 09:29", () => {
     expect(isWithinWorkingHours(new Date("2026-10-20T09:30:00+05:30"))).toBe(true);
     expect(isWithinWorkingHours(new Date("2026-10-20T09:29:00+05:30"))).toBe(false);

@@ -227,13 +227,18 @@ export function getIstParts(date: Date) {
 export function formatIst(value: Date | string, options?: Intl.DateTimeFormatOptions) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return "Not scheduled";
+  const usesDateOrTimeStyle = options?.dateStyle !== undefined || options?.timeStyle !== undefined;
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: IST_ZONE,
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h12",
+    ...(usesDateOrTimeStyle
+      ? {}
+      : {
+          day: "2-digit" as const,
+          month: "short" as const,
+          hour: "2-digit" as const,
+          minute: "2-digit" as const,
+          hourCycle: "h12" as const,
+        }),
     ...options,
   }).format(date);
 }
